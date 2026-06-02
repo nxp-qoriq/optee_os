@@ -30,6 +30,7 @@
 #define SOC_MX91        0xCB
 #define SOC_MX943       0xC2
 #define SOC_MX952       0xC4
+#define SOC_MX937       0xC5
 
 #ifndef __ASSEMBLER__
 bool soc_is_imx6(void);
