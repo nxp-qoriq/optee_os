@@ -48,6 +48,7 @@ boards_list=(
 	imx-mx95evk \
 	imx-mx943evk \
 	imx-mx952evk \
+	imx-mx937evk \
 	ls-ls1012ardb \
 	ls-ls1043ardb \
 	ls-ls1046ardb \
