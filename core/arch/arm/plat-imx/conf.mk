@@ -114,6 +114,9 @@ mx943-flavorlist = \
 mx952-flavorlist = \
 	mx952evk \
 
+mx937-flavorlist = \
+	mx937evk \
+
 ifneq (,$(filter $(PLATFORM_FLAVOR),$(mx6ul-flavorlist)))
 $(call force,CFG_MX6,y)
 $(call force,CFG_MX6UL,y)
@@ -363,6 +366,16 @@ CFG_IMX_ELE_ECC_DRV ?= y
 CFG_NXP_ELE_ECC_DRV_FALLBACK ?= y
 CFG_IMX_ELE_RSA_DRV ?= y
 CFG_NXP_ELE_RSA_DRV_FALLBACK ?= y
+else ifneq (,$(filter $(PLATFORM_FLAVOR),$(mx937-flavorlist)))
+$(call force,CFG_MX937,y)
+$(call force,CFG_ARM64_core,y)
+CFG_IMX_LPUART ?= y
+CFG_DRAM_BASE ?= 0x80000000
+CFG_TEE_CORE_NB_CORE ?= 4
+$(call force,CFG_NXP_SNVS,n)
+$(call force,CFG_IMX_OCOTP,n)
+$(call force,CFG_TZC380,n)
+$(call force,CFG_NXP_CAAM,n)
 else
 $(error Unsupported PLATFORM_FLAVOR "$(PLATFORM_FLAVOR)")
 endif
@@ -602,7 +615,7 @@ CFG_DDR_SIZE ?= 0x80000000
 CFG_UART_BASE ?= UART1_BASE
 endif
 
-ifneq (,$(filter $(PLATFORM_FLAVOR),mx95evk mx943evk mx952evk))
+ifneq (,$(filter $(PLATFORM_FLAVOR),mx95evk mx943evk mx952evk mx937evk))
 CFG_DDR_SIZE ?= 0x80000000
 CFG_UART_BASE ?= UART1_BASE
 CFG_NSEC_DDR_1_BASE ?= 0x100000000UL
@@ -706,9 +719,9 @@ ifneq (,$(filter y, $(CFG_MX8MN) $(CFG_MX8MP) $(CFG_MX8DX) $(CFG_MX8DXL) $(CFG_M
 CFG_TZDRAM_START ?= ($(CFG_DRAM_BASE) + 0x16000000)
 else ifneq (,$(filter y, $(CFG_MX8ULP)))
 CFG_TZDRAM_START ?= ($(CFG_DRAM_BASE) + 0x26000000)
-else ifneq (,$(filter y, $(CFG_MX95) $(CFG_MX943) $(CFG_MX952)))
+else ifneq (,$(filter y, $(CFG_MX95) $(CFG_MX943) $(CFG_MX952) $(CFG_MX937)))
 CFG_TZDRAM_START ?= ($(CFG_DRAM_BASE) + 0x0C000000)
-# On i.MX95, i.MX943 & i.MX952 we will have 32MB OP-TEE memory and
+# On i.MX95, i.MX943, i.MX952 & i.MX937 we will have 32MB OP-TEE memory and
 # 2MB Shared Memory after that.
 CFG_TZDRAM_SIZE ?= 0x02000000
 else ifneq (,$(filter y, $(CFG_MX8MM) $(CFG_MX8MQ) $(CFG_MX8QM) $(CFG_MX8QX)))
