@@ -129,6 +129,7 @@ jobs:
               _make PLATFORM=imx-mx95evk
               _make PLATFORM=imx-mx943evk
               _make PLATFORM=imx-mx952evk
+              _make PLATFORM=imx-mx937evk
           - name: arm k3
             make_commands: |
               _make PLATFORM=k3-j721e
