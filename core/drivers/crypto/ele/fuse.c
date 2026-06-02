@@ -324,6 +324,7 @@ static TEE_Result imx_ele_fuse_init(void)
 		g_ele = &ele_imx943;
 		break;
 	case SOC_MX952:
+	case SOC_MX937:
 		g_ele = &ele_imx952;
 		break;
 	default:
