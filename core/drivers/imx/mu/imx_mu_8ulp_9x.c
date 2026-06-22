@@ -29,7 +29,48 @@
  */
 #define MU_TIMEOUT 60000000
 
+static bool ele_is_busy;
 static unsigned int mu_spinlock = SPINLOCK_UNLOCK;
+
+static void mu_flush_rr(vaddr_t base)
+{
+	unsigned int rx_channels = imx_mu_plat_get_rx_channel(base);
+	unsigned int i = 0;
+	uint32_t rsr = 0;
+
+	/*
+	 * Flush all filled RR registers
+	 */
+	rsr = io_read32(base + MU_RSR);
+	for (i = 0; i < rx_channels; i++) {
+		if (rsr & MU_RSR_RF(i))
+			(void)io_read32(base + MU_RR(i));
+	}
+}
+
+static TEE_Result mu_try_recovery(vaddr_t base)
+{
+	uint32_t rsr = 0;
+	unsigned int rx_channels = imx_mu_plat_get_rx_channel(base);
+
+	/*
+	 * Check if any RR registers are filled
+	 */
+	rsr = io_read32(base + MU_RSR);
+	if (rsr & GENMASK_32(rx_channels - 1, 0)) {
+		/*
+		 * Flush stale data
+		 */
+		mu_flush_rr(base);
+		ele_is_busy = false;
+		return TEE_SUCCESS;
+	}
+
+	/*
+	 * ELE is still busy, no recovery possible
+	 */
+	return TEE_ERROR_BUSY;
+}
 
 static TEE_Result mu_wait_for(vaddr_t addr, uint32_t mask)
 {
@@ -43,8 +84,6 @@ static TEE_Result mu_wait_for(vaddr_t addr, uint32_t mask)
 		return TEE_SUCCESS;
 	else
 		return TEE_ERROR_BUSY;
-
-	return TEE_SUCCESS;
 }
 
 unsigned int imx_mu_plat_get_rx_channel(vaddr_t base)
@@ -61,6 +100,16 @@ TEE_Result imx_mu_plat_send(vaddr_t base, unsigned int num, uint32_t *msg)
 {
 	unsigned int i = 0;
 	uint32_t exceptions = 0;
+	TEE_Result res = TEE_SUCCESS;
+
+	/*
+	 * Check if ELE was marked busy from previous timeout
+	 */
+	if (ele_is_busy) {
+		res = mu_try_recovery(base);
+		if (res)
+			return TEE_ERROR_BUSY;
+	}
 
 	/* Wait TX register to be empty */
 	if (mu_wait_for(base + MU_TSR, GENMASK_32(num - 1, 0)))
@@ -78,11 +127,16 @@ TEE_Result imx_mu_plat_send(vaddr_t base, unsigned int num, uint32_t *msg)
 
 TEE_Result imx_mu_plat_receive(vaddr_t base, unsigned int index, uint32_t *msg)
 {
+	TEE_Result res = TEE_SUCCESS;
+
 	assert(index < imx_mu_plat_get_rx_channel(base));
 
 	/* Wait RX register to be full */
-	if (mu_wait_for(base + MU_RSR, MU_RSR_RF(index)))
+	res = mu_wait_for(base + MU_RSR, MU_RSR_RF(index));
+	if (res) {
+		ele_is_busy = true;
 		return TEE_ERROR_NO_DATA;
+	}
 
 	*msg = io_read32(base + MU_RR(index));
 
@@ -94,4 +148,5 @@ void imx_mu_plat_init(vaddr_t base)
 	/* Reset status registers */
 	io_write32(base + MU_TCR, 0x0);
 	io_write32(base + MU_RCR, 0x0);
+	ele_is_busy = false;
 }
