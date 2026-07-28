@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright 2022-2023, 2025 NXP
+ * Copyright 2022-2023, 2025-2026 NXP
  */
 #include <assert.h>
 #include <drivers/imx_mu.h>
@@ -73,12 +73,14 @@ static TEE_Result imx_mu_receive_msg(vaddr_t base, struct imx_mu_msg *msg)
 	memcpy(&msg->header, &response, sizeof(response));
 
 	/* Check the size of the message to receive */
-	if (msg->header.size > IMX_MU_MSG_SIZE) {
-		EMSG("Size of the message is > than IMX_MU_MSG_SIZE");
+	if (!msg->header.size || msg->header.size > IMX_MU_MSG_SIZE) {
+		EMSG("Invalid message size, must be in [1, IMX_MU_MSG_SIZE]");
 		return TEE_ERROR_BAD_FORMAT;
 	}
 
 	nb_channel = imx_mu_plat_get_rx_channel(base);
+	if (!nb_channel)
+		return TEE_ERROR_BAD_STATE;
 
 	for (count = 1; count < msg->header.size; count++) {
 		res = imx_mu_plat_receive(base, count % nb_channel,
@@ -110,8 +112,8 @@ static TEE_Result imx_mu_send_msg(vaddr_t base, struct imx_mu_msg *msg)
 
 	assert(base && msg);
 
-	if (msg->header.size > IMX_MU_MSG_SIZE) {
-		EMSG("msg->size is > than IMX_MU_MSG_SIZE");
+	if (!msg->header.size || msg->header.size > IMX_MU_MSG_SIZE) {
+		EMSG("Invalid msg->size, must be in [1, IMX_MU_MSG_SIZE]");
 		return TEE_ERROR_BAD_FORMAT;
 	}
 

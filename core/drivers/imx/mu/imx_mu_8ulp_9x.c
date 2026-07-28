@@ -57,7 +57,7 @@ static TEE_Result mu_try_recovery(vaddr_t base)
 	 * Check if any RR registers are filled
 	 */
 	rsr = io_read32(base + MU_RSR);
-	if (rsr & GENMASK_32(rx_channels - 1, 0)) {
+	if (rx_channels && (rsr & GENMASK_32(rx_channels - 1, 0))) {
 		/*
 		 * Flush stale data
 		 */
@@ -101,6 +101,12 @@ TEE_Result imx_mu_plat_send(vaddr_t base, unsigned int num, uint32_t *msg)
 	unsigned int i = 0;
 	uint32_t exceptions = 0;
 	TEE_Result res = TEE_SUCCESS;
+
+	/* Nothing to send, avoid unsigned underflow in GENMASK_32(num-1, 0) */
+	if (!num)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	assert(num <= imx_mu_plat_get_tx_channel(base));
 
 	/*
 	 * Check if ELE was marked busy from previous timeout
