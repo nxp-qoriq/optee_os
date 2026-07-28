@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright 2020-2022, 2025 NXP
+ * Copyright 2020-2022, 2025-2026 NXP
  */
 #include <drivers/imx_mu.h>
 #include <initcall.h>
@@ -65,7 +65,11 @@ TEE_Result imx_mu_plat_send(vaddr_t base, unsigned int num, uint32_t *msg)
 	unsigned int i = 0;
 	uint32_t exceptions = 0;
 
-	assert(num < MU_MAX_CHANNEL);
+	/* Nothing to send, avoid reversed range in MU_SR_TE(num) */
+	if (!num)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	assert(num <= MU_MAX_CHANNEL);
 
 	/* Wait TX register to be empty */
 	if (mu_wait_for(base + MU_ASR_OFFSET, MU_SR_TE(num)))
