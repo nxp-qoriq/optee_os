@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright 2020-2022 NXP
+ * Copyright 2020-2022, 2026 NXP
  */
 #ifndef __DRIVERS_IMX_MU_H
 #define __DRIVERS_IMX_MU_H
@@ -68,4 +68,12 @@ void imx_mu_init(vaddr_t base);
  */
 TEE_Result imx_mu_call(vaddr_t base, struct imx_mu_msg *msg,
 		       bool wait_for_answer);
+
+/*
+ * Return true if the MU used to reach the peer is a TRUSTED MU. The TRUSTED MU
+ * cannot receive commands larger than a limited number of words, which callers
+ * may need to work around. TRUSTED MU detection is currently only wired up for
+ * i.MX93 and i.MX91; this returns false on every other platform.
+ */
+bool imx_mu_is_trusted(void);
 #endif /* __DRIVERS_IMX_MU_H */

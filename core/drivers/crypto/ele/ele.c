@@ -56,6 +56,27 @@
 
 #define CACHELINE_SIZE 64
 
+/*
+ * Baseline service used to work around the TRUSTED MU command size limit: the
+ * full command is placed in a RAM buffer and this short command asks the ELE
+ * FW to import the command from RAM and execute it.
+ */
+#define ELE_IMPORT_CMD_FROM_RAM_AND_EXEC 0x03
+
+/*
+ * Maximum command size, header included, that the TRUSTED MU can transmit in
+ * a single burst.
+ *
+ * The TRUSTED MU exposes 16 TX registers. imx_mu_send_msg() consumes two of
+ * them for overhead (a synthetic SCM word and the real message header) and
+ * leaves one register unused (nb_channel = tx_channel - 1), so a single burst
+ * carries at most 13 payload words plus the header, i.e. 14 words total.
+ * Commands larger than that would span several bursts, which hangs the ELE, so
+ * they are sent indirectly through a RAM buffer using
+ * ELE_IMPORT_CMD_FROM_RAM_AND_EXEC.
+ */
+#define ELE_TRUST_MU_MAX_MSG_WORDS 14
+
 register_phys_mem_pgdir(MEM_AREA_IO_SEC, MU_BASE, MU_SIZE);
 
 /*
@@ -258,7 +279,7 @@ static TEE_Result ele_status_to_tee_result(uint32_t word)
 	return TEE_ERROR_GENERIC;
 }
 
-TEE_Result imx_ele_call(struct imx_mu_msg *msg)
+static TEE_Result imx_ele_send_recv(struct imx_mu_msg *msg)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
 	vaddr_t va = 0;
@@ -286,15 +307,129 @@ TEE_Result imx_ele_call(struct imx_mu_msg *msg)
 	}
 
 	if (msg->header.tag != ELE_RESPONSE_TAG) {
-		EMSG("Response has invalid tag: %#" PRIx8
-		     " instead of %#" PRIx8,
-		     msg->header.tag, ELE_RESPONSE_TAG);
+		EMSG("Response has invalid tag: %#" PRIx8 " (expected %#" PRIx8
+		     ")", msg->header.tag, ELE_RESPONSE_TAG);
 		return TEE_ERROR_GENERIC;
 	}
 
 	ele_trace_print_msg(*msg);
 
 	return ele_status_to_tee_result(msg->data.u32[0]);
+}
+
+/*
+ * Work around the TRUSTED MU command size limit.
+ *
+ * The TRUSTED MU cannot receive commands larger than ELE_TRUST_MU_MAX_MSG_WORDS
+ * words, which would otherwise crash the ELE. This helper:
+ *  - copies the full command into a RAM buffer,
+ *  - sends a short ELE_IMPORT_CMD_FROM_RAM_AND_EXEC command pointing to it,
+ *  - copies the response back into the caller's message.
+ *
+ * @msg: command to send, filled with the response on return.
+ */
+static TEE_Result imx_ele_send_via_ram(struct imx_mu_msg *msg)
+{
+	TEE_Result res = TEE_ERROR_GENERIC;
+	struct imx_mu_msg import_msg = { };
+	struct imx_mu_msg_header req_header = { };
+	struct import_cmd {
+		uint32_t cmd_buffer_msb;
+		uint32_t cmd_buffer_lsb;
+		uint32_t cmd_buffer_size_in_word;
+	} cmd = { };
+	struct imx_ele_buf cmd_buf = { };
+
+	assert(msg);
+
+	/* Backup the initial header to check the response against it later */
+	req_header = msg->header;
+
+	res = imx_ele_buf_alloc(&cmd_buf, (void *)msg,
+				msg->header.size * sizeof(uint32_t));
+	if (res != TEE_SUCCESS) {
+		EMSG("Failed to allocate RAM command buffer: %#" PRIx32, res);
+		return res;
+	}
+
+	import_msg.header.version = ELE_VERSION_BASELINE;
+	import_msg.header.size = SIZE_MSG_32(cmd);
+	import_msg.header.tag = ELE_REQUEST_TAG;
+	import_msg.header.command = ELE_IMPORT_CMD_FROM_RAM_AND_EXEC;
+	cmd.cmd_buffer_msb = cmd_buf.paddr_msb;
+	cmd.cmd_buffer_lsb = cmd_buf.paddr_lsb;
+	cmd.cmd_buffer_size_in_word = msg->header.size;
+
+	memcpy(import_msg.data.u8, &cmd, sizeof(cmd));
+
+	/*
+	 * The response header carries the status of the wrapped command, not
+	 * the import command. The response tag is validated by the callee, but
+	 * the command coherency is validated manually below.
+	 */
+	res = imx_ele_send_recv(&import_msg);
+	if (res != TEE_SUCCESS)
+		goto out;
+
+	if (import_msg.header.command == ELE_IMPORT_CMD_FROM_RAM_AND_EXEC) {
+		EMSG("ELE FW failed executing cmd=%#" PRIx8 ", FW too old?",
+		     ELE_IMPORT_CMD_FROM_RAM_AND_EXEC);
+		res = TEE_ERROR_NOT_SUPPORTED;
+		goto out;
+	}
+
+	if (req_header.command != import_msg.header.command) {
+		EMSG("ELE FW answer is incoherent: req.cmd=%#" PRIx8
+		     ", resp.cmd=%#" PRIx8, req_header.command,
+		     import_msg.header.command);
+		res = TEE_ERROR_COMMUNICATION;
+		goto out;
+	}
+
+	/*
+	 * header.size is a 32-bit word count (header included), so it must not
+	 * exceed the message capacity of IMX_MU_MSG_SIZE words.
+	 */
+	if (import_msg.header.size > IMX_MU_MSG_SIZE)
+		res = TEE_ERROR_CORRUPT_OBJECT;
+
+out:
+	/*
+	 * Only propagate the response when it carries meaningful data: on
+	 * success, or on TEE_ERROR_SHORT_BUFFER where the caller needs the
+	 * required-size fields the FW wrote back. The other error paths leave
+	 * a stale or untrustworthy response, so the caller's message is kept
+	 * untouched.
+	 *
+	 * The copy is clamped to the message size: header.size is
+	 * FW-influenced, so a malformed oversized value (already flagged as
+	 * TEE_ERROR_CORRUPT_OBJECT above) must not overflow msg.
+	 */
+	if (res == TEE_SUCCESS || res == TEE_ERROR_SHORT_BUFFER)
+		memcpy((void *)msg, &import_msg,
+		       MIN((size_t)import_msg.header.size * sizeof(uint32_t),
+			   sizeof(struct imx_mu_msg)));
+
+	imx_ele_buf_free(&cmd_buf);
+	return res;
+}
+
+TEE_Result imx_ele_call(struct imx_mu_msg *msg)
+{
+	if (!msg)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	/*
+	 * The TRUSTED MU cannot transmit commands larger than
+	 * ELE_TRUST_MU_MAX_MSG_WORDS words. Route those through a RAM buffer.
+	 * Currently only the ELE asymmetric operation command (0x92) exceeds
+	 * this limit and takes this path; other commands are sent directly.
+	 */
+	if (imx_mu_is_trusted() &&
+	    msg->header.size > ELE_TRUST_MU_MAX_MSG_WORDS)
+		return imx_ele_send_via_ram(msg);
+
+	return imx_ele_send_recv(msg);
 }
 
 TEE_Result imx_ele_session_open(uint32_t *session_handle)
