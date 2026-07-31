@@ -27,6 +27,11 @@
 
 static struct mutex mu_mutex = MUTEX_INITIALIZER;
 
+bool imx_mu_is_trusted(void)
+{
+	return IS_MU_TRUST;
+}
+
 __weak void imx_mu_plat_init(vaddr_t base __unused)
 {
 }
