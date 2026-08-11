@@ -2,11 +2,10 @@
 /*
  * Copyright 2022-2023, 2025-2026 NXP
  */
+#include <crypto/crypto.h>
 #include <drivers/ele_extension.h>
 #include <drivers/ele/ele.h>
-#include <drivers/ele/key_store.h>
 #include <drivers/ele/memutils.h>
-#include <drivers/ele/sign_verify.h>
 #include <drivers/imx_mu.h>
 #include <ecc.h>
 #include <rsa.h>
@@ -22,6 +21,7 @@
 #include <stdint.h>
 #include <string_ext.h>
 #include <tee/cache.h>
+#include <tee/tee_cryp_utl.h>
 #include <tee_api_defines.h>
 #include <trace.h>
 #include <types_ext.h>
@@ -885,6 +885,32 @@ TEE_Result hw_get_random_bytes(void *buf, size_t len)
 {
 	return imx_ele_rng_get_random((uint8_t *)buf, len,
 				      ELE_RNG_FLAGS_NO_RESEED);
+}
+#else /* CFG_WITH_SOFTWARE_PRNG */
+/*
+ * Seed the software PRNG from the ELE true random number generator. This
+ * overrides the weak default plat_rng_init() so that the software PRNG is
+ * seeded with hardware entropy on ELE based platforms (i.MX93, i.MX91,
+ * i.MX95, i.MX943, i.MX952, i.MX937). Without this, linking with
+ * CFG_INSECURE=n fails because no platform provides plat_rng_init().
+ */
+void plat_rng_init(void)
+{
+	TEE_Result res = TEE_SUCCESS;
+	uint8_t seed[64] = { };
+
+	res = imx_ele_rng_get_random(seed, sizeof(seed),
+				     ELE_RNG_FLAGS_NO_RESEED);
+	if (res) {
+		EMSG("Failed to read ELE RNG: %#" PRIx32, res);
+		panic();
+	}
+
+	res = crypto_rng_init(seed, sizeof(seed));
+	if (res) {
+		EMSG("Failed to initialize RNG: %#" PRIx32, res);
+		panic();
+	}
 }
 #endif /* CFG_WITH_SOFTWARE_PRNG */
 #else
