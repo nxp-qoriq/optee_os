@@ -789,6 +789,10 @@ static TEE_Result do_oaep_decoding(struct drvcrypt_rsa_ed *rsa_data)
 
 	RSA_TRACE("RSA OAEP Decoding");
 
+	/* Ensure the modulus is large enough to hold the OAEP overhead */
+	if (rsa_data->key.n_size <= rsa_data->digest_size + 1)
+		return TEE_ERROR_BAD_PARAMETERS;
+
 	/*
 	 * First Decryption of the Cipher to a EM of modulus size
 	 */
