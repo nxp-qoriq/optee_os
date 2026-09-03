@@ -1,3 +1,8 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Copyright 2023 NXP
+ */
+
 #include <arm.h>
 #include <arm32_macros.S>
 #include <asm.S>
