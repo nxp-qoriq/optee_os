@@ -12,6 +12,7 @@
 #include <drvcrypt_acipher.h>
 #include <rsa.h>
 #include <string.h>
+#include <string_ext.h>
 #include <config.h>
 #include <crypto/crypto_impl.h>
 #include <tee/cache.h>
@@ -19,8 +20,40 @@
 #include <utee_defines.h>
 #include <util.h>
 
-/* RSA public exponent - ELE only supports 65537 */
-#define RSA_PUBLIC_EXPONENT 65537
+/*
+ * Check whether the caller-supplied RSA public exponent is the value the ELE
+ * supports (65537, i.e. the big-endian byte string 0x01 0x00 0x01).
+ *
+ * key->e is caller-supplied, so it must not be coerced into a native integer:
+ * crypto_bignum_bn2bin() writes crypto_bignum_num_bytes(e) bytes with no size
+ * bound (which would overflow a fixed-size destination for an oversized
+ * exponent) and emits a big-endian byte string, so reading it back through a
+ * little-endian word would also misinterpret the value (e.g. 0x01000100
+ * aliases to 65537). Keep the exponent as a sized byte string, as the CAAM and
+ * SE050 drivers do, and compare it against the expected byte pattern.
+ */
+static bool pub_exp_is_supported(struct bignum *e)
+{
+	static const uint8_t rsa_pub_exp_be[] = { 0x01, 0x00, 0x01 };
+	size_t e_size = crypto_bignum_num_bytes(e);
+	uint8_t *exp = NULL;
+	bool supported = false;
+
+	if (e_size != sizeof(rsa_pub_exp_be))
+		return false;
+
+	exp = calloc(1, e_size);
+	if (!exp)
+		return false;
+
+	crypto_bignum_bn2bin(e, exp);
+
+	supported = !consttime_memcmp(exp, rsa_pub_exp_be, e_size);
+
+	free(exp);
+
+	return supported;
+}
 
 /*
  * Validate RSA key size - ELE supports specific sizes
@@ -442,7 +475,6 @@ static TEE_Result do_verify(struct drvcrypt_rsa_ssa *sdata)
 	size_t key_size_bits = 0;
 	size_t modulus_size = 0;
 	uint8_t *modulus = NULL;
-	uint32_t pub_exp = 0;
 	uint16_t salt_len = 0;
 	size_t n_size = 0;
 
@@ -471,12 +503,12 @@ static TEE_Result do_verify(struct drvcrypt_rsa_ssa *sdata)
 	salt_len = calculate_salt_len(sdata->algo);
 
 	/*
-	 * Verify public exponent is 65537
+	 * ELE only supports public exponent 65537. key->e is caller-supplied,
+	 * so validate its size and value without overflowing a fixed-size
+	 * destination; fall back to software for any other exponent.
 	 */
-	crypto_bignum_bn2bin(key->e, (uint8_t *)&pub_exp);
-	if (pub_exp != RSA_PUBLIC_EXPONENT) {
-		DMSG("ELE only supports public exponent 65537, got %u",
-		     pub_exp);
+	if (!pub_exp_is_supported(key->e)) {
+		DMSG("ELE only supports public exponent 65537");
 		return verify_fallback(sdata);
 	}
 
@@ -528,7 +560,6 @@ static TEE_Result do_encrypt(struct drvcrypt_rsa_ed *edata)
 	size_t key_size_bits = 0;
 	size_t modulus_size = 0;
 	uint8_t *modulus = NULL;
-	uint32_t pub_exp = 0;
 	size_t label_len = 0;
 	uint8_t *label = NULL;
 	size_t n_size = 0;
@@ -572,12 +603,12 @@ static TEE_Result do_encrypt(struct drvcrypt_rsa_ed *edata)
 		return encrypt_fallback(edata);
 
 	/*
-	 * Verify public exponent is 65537
+	 * ELE only supports public exponent 65537. key->e is caller-supplied,
+	 * so validate its size and value without overflowing a fixed-size
+	 * destination; fall back to software for any other exponent.
 	 */
-	crypto_bignum_bn2bin(key->e, (uint8_t *)&pub_exp);
-	if (pub_exp != RSA_PUBLIC_EXPONENT) {
-		DMSG("ELE only supports public exponent 65537, got %u",
-		     pub_exp);
+	if (!pub_exp_is_supported(key->e)) {
+		DMSG("ELE only supports public exponent 65537");
 		return encrypt_fallback(edata);
 	}
 
