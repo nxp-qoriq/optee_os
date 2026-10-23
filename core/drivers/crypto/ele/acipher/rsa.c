@@ -429,6 +429,13 @@ static TEE_Result do_sign(struct drvcrypt_rsa_ssa *sdata)
 	 * Write with proper zero-padding (big-endian format)
 	 */
 	d_size = crypto_bignum_num_bytes(key->d);
+	if (d_size > priv_exp_size) {
+		EMSG("Invalid private exponent size: %zu > %zu", d_size,
+		     priv_exp_size);
+		res = TEE_ERROR_BAD_PARAMETERS;
+		goto out;
+	}
+
 	crypto_bignum_bn2bin(key->d,
 			     priv_key_combined + (priv_exp_size - d_size));
 
@@ -760,6 +767,13 @@ static TEE_Result do_decrypt(struct drvcrypt_rsa_ed *edata)
 	 * Right-aligned within the required 0 padding at start
 	 */
 	d_size = crypto_bignum_num_bytes(key->d);
+	if (d_size > priv_exp_size) {
+		EMSG("Invalid private exponent size: %zu > %zu", d_size,
+		     priv_exp_size);
+		res = TEE_ERROR_BAD_PARAMETERS;
+		goto out;
+	}
+
 	crypto_bignum_bn2bin(key->d,
 			     priv_key_combined + (priv_exp_size - d_size));
 
