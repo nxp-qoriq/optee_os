@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright 2018-2019 NXP
+ * Copyright 2018-2019, 2026 NXP
  *
  * Brief   CAAM Job Rings Hardware Abstration Layer.
  *          Implementation of primitives to access HW
@@ -228,9 +228,22 @@ enum caam_status caam_hal_jr_flush(vaddr_t baseaddr)
 	return CAAM_NO_ERROR;
 }
 
+bool caam_hal_jr_is_halted(vaddr_t baseaddr)
+{
+	uint32_t val = io_caam_read32(baseaddr + JRX_JRINTR);
+
+	return (val & BM_JRX_JRINTR_HALT) == JRINTR_HALT_DONE;
+}
+
 void caam_hal_jr_resume(vaddr_t baseaddr)
 {
-	io_caam_write32(baseaddr + JRX_JRINTR, JRINTR_HALT_RESUME);
+	/*
+	 * Release the halt only when the Job Ring reports it is halted.
+	 * Writing the HALT MSB before the halt has completed is a Job
+	 * Ring error (ERR_TYPE 00111b), which requires a Job Ring reset.
+	 */
+	if (caam_hal_jr_is_halted(baseaddr))
+		io_caam_write32(baseaddr + JRX_JRINTR, JRINTR_HALT_RESUME);
 
 	caam_hal_jr_enable_itr(baseaddr);
 }

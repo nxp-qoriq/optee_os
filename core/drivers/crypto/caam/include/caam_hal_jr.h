@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
- * Copyright 2018-2019 NXP
+ * Copyright 2018-2019, 2026 NXP
  *
  * Brief   CAAM Job Rings Hardware Abstration Layer header.
  */
@@ -106,11 +106,20 @@ enum caam_status caam_hal_jr_halt(vaddr_t baseaddr);
 enum caam_status caam_hal_jr_flush(vaddr_t baseaddr);
 
 /*
- * Resume the Job Ring processing.
+ * Resume the Job Ring processing. The halt is released only if the
+ * Job Ring is halted (HALT field reports done), then the interrupt
+ * is enabled.
  *
  * @baseaddr   Job Ring Base Address
  */
 void caam_hal_jr_resume(vaddr_t baseaddr);
+
+/*
+ * Return true if the Job Ring is halted (halt or flush completed).
+ *
+ * @baseaddr   Job Ring Base Address
+ */
+bool caam_hal_jr_is_halted(vaddr_t baseaddr);
 
 /*
  * Returns the next entry free in the JR input queue.

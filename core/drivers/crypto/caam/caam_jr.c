@@ -657,6 +657,14 @@ void caam_jr_resume(uint32_t pm_hint)
 				   jr_privdata->paddr_outrings);
 #endif /* CFG_NXP_CAAM_RUNTIME_JR */
 
+		/*
+		 * On some SoCs (e.g. i.MX8QM) the CAAM keeps its state in
+		 * this power mode, so the Job Ring is still halted by the
+		 * flush done at suspend. Resume it, otherwise no job can be
+		 * processed until the next Job Ring reset.
+		 */
+		caam_hal_jr_resume(jr_privdata->baseaddr);
+
 		/* Read the current job ring index */
 		jr_privdata->inwrite_index =
 			caam_hal_jr_input_index(jr_privdata->baseaddr);
