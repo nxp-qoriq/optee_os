@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright 2023 NXP
+ * Copyright 2023, 2026 NXP
  */
 #include <assert.h>
 #include <crypto/crypto_accel.h>
@@ -264,7 +264,9 @@ TEE_Result cipher_cbc(uint32_t key_id, paddr_t iv, paddr_t srcdata,
 	uint8_t *src = NULL;
 	uint8_t *dst = NULL;
 
-	if (srclen % TEE_AES_BLOCK_SIZE || dstlen % TEE_AES_BLOCK_SIZE)
+	/* The cipher writes srclen bytes to dst, so dst must be large enough */
+	if (!srclen || srclen > dstlen || srclen % TEE_AES_BLOCK_SIZE ||
+	    dstlen % TEE_AES_BLOCK_SIZE)
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	nonce = nsec_shm_phys_to_virt(iv, TEE_AES_BLOCK_SIZE);
@@ -344,7 +346,9 @@ TEE_Result cipher_xts(uint32_t key_id_1, uint32_t key_id_2, paddr_t iv,
 	uint8_t *src = NULL;
 	uint8_t *dst = NULL;
 
-	if (srclen % TEE_AES_BLOCK_SIZE || dstlen % TEE_AES_BLOCK_SIZE)
+	/* The cipher writes srclen bytes to dst, so dst must be large enough */
+	if (!srclen || srclen > dstlen || srclen % TEE_AES_BLOCK_SIZE ||
+	    dstlen % TEE_AES_BLOCK_SIZE)
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	nonce = nsec_shm_phys_to_virt(iv, TEE_AES_BLOCK_SIZE);
