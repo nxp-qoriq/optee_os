@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 /*
- * Copyright 2018-2021, 2023 NXP
+ * Copyright 2018-2021, 2023, 2026 NXP
  *
  * Implementation of DH
  */
@@ -330,10 +330,16 @@ static TEE_Result do_gen_keypair(struct dh_keypair *key,
 	DH_DUMPDESC(desc);
 
 	/*
-	 * If the Secure Key X doesn't have the correct size
-	 * retry a new generation.
-	 * Retry 10 times before returing an error to not lock the system.
+	 * If the plain text private key X doesn't have the expected size
+	 * (leading zero byte), retry a new generation.
+	 * This check cannot be done for a black key: X is encrypted and
+	 * serialized into a fixed size blob (header + n_bytes encrypted),
+	 * so its real length is not visible. A short black X is still a
+	 * valid key (CAAM uses the full n_bytes field, zero padded), but
+	 * the reported xbits is then an upper bound of the actual X size.
+	 * Retry 10 times before returning an error to not lock the system.
 	 */
+	ret = TEE_ERROR_GENERIC;
 	for (counter = 0; counter < 10; counter++) {
 		memset(&jobctx, 0, sizeof(jobctx));
 		jobctx.desc = desc;
@@ -345,11 +351,15 @@ static TEE_Result do_gen_keypair(struct dh_keypair *key,
 					caam_dh_key.y.length);
 
 			/* Copy Private and Public keypair */
-			ret = caam_key_serialize_to_bn(key->x, &caam_dh_key.x);
-			if (ret != TEE_SUCCESS)
+			retstatus = caam_key_serialize_to_bn(key->x,
+							     &caam_dh_key.x);
+			if (retstatus != CAAM_NO_ERROR) {
+				ret = caam_status_to_tee_result(retstatus);
 				goto out;
+			}
 
-			if (crypto_bignum_num_bytes(key->x) != n_bytes) {
+			if (key_type == CAAM_KEY_PLAIN_TEXT &&
+			    crypto_bignum_num_bytes(key->x) != n_bytes) {
 				DH_TRACE("Error X size=%zu expected %zu",
 					 crypto_bignum_num_bytes(key->x),
 					 n_bytes);
@@ -357,6 +367,7 @@ static TEE_Result do_gen_keypair(struct dh_keypair *key,
 					   caam_dh_key.x.length);
 				DH_DUMPBUF("Y", caam_dh_key.y.data,
 					   caam_dh_key.y.length);
+				ret = TEE_ERROR_GENERIC;
 				continue;
 			}
 
