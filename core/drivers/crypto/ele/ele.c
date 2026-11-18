@@ -283,8 +283,14 @@ static TEE_Result imx_ele_send_recv(struct imx_mu_msg *msg)
 {
 	TEE_Result res = TEE_ERROR_GENERIC;
 	vaddr_t va = 0;
+	uint8_t req_command = 0;
+	uint8_t req_version = 0;
 
 	assert(msg);
+
+	/* remember the request to check the response header */
+	req_command = msg->header.command;
+	req_version = msg->header.version;
 
 	if (msg->header.tag != ELE_REQUEST_TAG) {
 		EMSG("Request has invalid tag: %#"PRIx8" instead of %#"PRIx8,
@@ -310,6 +316,19 @@ static TEE_Result imx_ele_send_recv(struct imx_mu_msg *msg)
 		EMSG("Response has invalid tag: %#" PRIx8 " (expected %#" PRIx8
 		     ")", msg->header.tag, ELE_RESPONSE_TAG);
 		return TEE_ERROR_GENERIC;
+	}
+
+	/*
+	 * report a response whose command or version does
+	 * not match the request. Print only, the behaviour is unchanged.
+	 */
+	if (msg->header.command != req_command ||
+	    msg->header.version != req_version) {
+		EMSG("ELE response header mismatch: got cmd %#" PRIx8
+		     " ver %#" PRIx8 " size %#" PRIx8 ", expected cmd %#" PRIx8
+		     " ver %#" PRIx8,
+		     msg->header.command, msg->header.version, msg->header.size,
+		     req_command, req_version);
 	}
 
 	ele_trace_print_msg(*msg);
