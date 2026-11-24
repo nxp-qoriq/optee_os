@@ -108,7 +108,8 @@ static struct symmetric_key *get_client_key(uint32_t key_id)
 		for (key_idx = 0; key_idx < MAX_NUMBER_KEYS; key_idx++) {
 			struct symmetric_key *entry = &key_storage[key_idx];
 
-			if (entry->key_id == key_id)
+			/* Free slots are zeroed, never match them */
+			if (entry->allocated && entry->key_id == key_id)
 				return entry;
 		}
 	}
